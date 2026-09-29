@@ -4,7 +4,8 @@ Vista Streamlit del inventario de integraciones OIC (autenticacion OAuth2 client
   py -m pip install streamlit
   py -m streamlit run app_oic.py
 
-Credenciales en oic_config.json (ver oic_integraciones.py) o en la barra lateral.
+Credenciales: oic_config.json junto al programa, o se ingresan en la pantalla de configuracion de la app
+(y se guardan en %APPDATA%\\OIC-Monitor en la version .exe).
 """
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,9 +15,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from oic_integraciones import OicClient, OicError, compact, extract_payloads, first, load_config, to_row
+from oic_integraciones import (CONFIG_KEYS, DATA_DIR, USER_CONFIG_FILE, OicClient, OicError, compact,
+                               config_missing, extract_payloads, find_config, first, load_config, save_config,
+                               to_row)
 
-HERE = Path(__file__).parent
+HERE = DATA_DIR  # snapshots: junto al .py en desarrollo, en %APPDATA%\OIC-Monitor en el .exe
 SIN_PROYECTO = "(sin proyecto)"
 ICONO_ESTADO = {"ACTIVATED": "🟢", "CONFIGURED": "🟡", "FAILEDACTIVATION": "🔴", "FAILED": "🔴"}
 ROL = {"SOURCE": "Trigger", "TARGET": "Invoke"}
@@ -26,6 +29,7 @@ ss = st.session_state
 
 
 def snapshot_path(instance):
+    HERE.mkdir(parents=True, exist_ok=True)
     return HERE / f"oic_snapshot_{instance}.json"
 
 
@@ -214,17 +218,96 @@ def show_detail(r, d, acts=None):
 
 
 # ------------------------------------------------------------------ barra lateral
-cfg = load_config()
+# ------------------------------------------------------------------ configuracion de la conexion
+CAMPOS = {  # clave: (etiqueta, ayuda, es_secreto)
+    "base_url": ("URL de diseno", "https://design.integration.<region>.ocp.oraclecloud.com", False),
+    "instance": ("Instancia", "Nombre de la instancia OIC (integrationInstance)", False),
+    "token_url": ("Token URL", "https://idcs-<tenant>.identity.oraclecloud.com/oauth2/v1/token", False),
+    "client_id": ("Client ID", "Client ID de la Confidential App", False),
+    "client_secret": ("Client Secret", "Client Secret de la Confidential App", True),
+    "scope": ("Scope", "https://<guid>.integration.<region>.ocp.oraclecloud.com:443/ic/api/", False),
+}
+
+if "cfg" not in ss:  # oic_config.json junto al programa, o el guardado por el usuario
+    ss.cfg = {k: v for k, v in load_config().items() if k in CONFIG_KEYS}
+
+
+def open_setup():
+    for k in CONFIG_KEYS:  # los widgets se inicializan desde la config vigente
+        ss[f"w_{k}"] = ss.cfg.get(k, "")
+    ss.setup, ss.setup_msg = True, None
+
+
+def import_config():
+    f = ss.get("w_upload")
+    if not f:
+        return
+    try:
+        data = json.loads(f.getvalue().decode("utf-8-sig"))
+    except Exception:
+        ss.setup_msg = ("error", "El archivo no es un JSON valido.")
+        return
+    for k in CONFIG_KEYS:
+        if data.get(k):
+            ss[f"w_{k}"] = str(data[k])
+    ss.setup_msg = ("success", "Configuracion importada. Pruebala y guardala.")
+
+
+def setup_screen():
+    st.title("🔌 Integraciones OIC · Configuracion")
+    st.write("Ingresa los datos de la Confidential App (OAuth *client credentials*) y de la instancia OIC, "
+             "o importa un archivo `oic_config.json`.")
+    st.file_uploader("Importar oic_config.json", type=["json"], key="w_upload", on_change=import_config)
+    c = st.columns(2)
+    for n, (k, (label, ayuda, secreto)) in enumerate(CAMPOS.items()):
+        c[n % 2].text_input(label, key=f"w_{k}", placeholder=ayuda, type="password" if secreto else "default")
+    form = {k: (ss.get(f"w_{k}") or "").strip() for k in CONFIG_KEYS}
+    faltan = config_missing(form)
+    remember = st.checkbox("Recordar en este equipo", True,
+                           help=f"Se guarda en {USER_CONFIG_FILE} (solo para tu usuario de Windows).")
+
+    b = st.columns([1, 1, 1, 3])
+    if b[0].button("Probar conexion", disabled=bool(faltan), use_container_width=True):
+        with st.spinner("Probando token y API..."):
+            try:
+                total = OicClient.from_config(form).ping()
+                ss.setup_msg = ("success", f"Conexion correcta: {total} proyectos visibles.")
+            except OicError as e:
+                ss.setup_msg = ("error", str(e))
+            except Exception as e:
+                ss.setup_msg = ("error", f"No se pudo conectar: {e}")
+    if b[1].button("Guardar y continuar", type="primary", disabled=bool(faltan), use_container_width=True):
+        ss.cfg = form
+        if remember:
+            save_config(form)
+        ss.setup = False
+        st.rerun()
+    if not config_missing(ss.cfg) and b[2].button("Cancelar", use_container_width=True):
+        ss.setup = False
+        st.rerun()
+    if faltan:
+        st.caption("Faltan: " + ", ".join(CAMPOS[k][0] for k in faltan))
+    if ss.get("setup_msg"):
+        getattr(st, ss.setup_msg[0])(ss.setup_msg[1])
+
+
+if "setup" not in ss:
+    ss.setup = False
+    if config_missing(ss.cfg):
+        open_setup()
+if ss.setup:
+    setup_screen()
+    st.stop()
+
+cfg = ss.cfg
+base_url, instance = cfg["base_url"], cfg["instance"]
 with st.sidebar:
     st.header("Conexion OIC")
-    base_url = st.text_input("URL de diseno", cfg.get("base_url", ""))
-    instance = st.text_input("Instancia", cfg.get("instance", ""))
-    with st.expander("OAuth (client credentials)", expanded=not cfg.get("client_secret")):
-        token_url = st.text_input("Token URL", cfg.get("token_url", ""))
-        client_id = st.text_input("Client ID", cfg.get("client_id", ""))
-        client_secret = st.text_input("Client Secret", cfg.get("client_secret", ""), type="password")
-        scope = st.text_input("Scope", cfg.get("scope", ""))
-        st.caption("Valores por defecto desde oic_config.json")
+    st.markdown(f"**{instance}**  \n`{base_url.replace('https://', '')}`")
+    origen = find_config()
+    st.caption(f"Config: {origen}" if origen.exists() else "Config: solo en esta sesion (no guardada)")
+    st.button("Editar configuracion", on_click=open_setup, use_container_width=True)
+    st.divider()
     include_global = st.checkbox("Incluir integraciones sin proyecto", True)
     with_detail = st.checkbox("Consultar detalle de cada integracion", True,
                               help="Endpoints, conexiones, lookups, tracking y descripcion. Una consulta por integracion.")
@@ -242,8 +325,7 @@ with st.sidebar:
 
 
 def make_client():
-    return OicClient.from_config({"base_url": base_url, "instance": instance, "token_url": token_url,
-                                  "client_id": client_id, "client_secret": client_secret, "scope": scope})
+    return OicClient.from_config(ss.cfg)
 
 
 try:

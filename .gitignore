@@ -17,6 +17,9 @@ oic_debug/
 
 # --- Python ---
 __pycache__/
+build/
+dist/
+*.spec
 *.py[cod]
 .venv/
 venv/

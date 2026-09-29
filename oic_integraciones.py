@@ -33,7 +33,13 @@ DEFAULT_BASE = "https://design.integration.sa-santiago-1.ocp.oraclecloud.com"
 DEFAULT_INSTANCE = ""  # se define en oic_config.json
 
 
-CONFIG_FILE = Path(__file__).with_name("oic_config.json")
+FROZEN = getattr(sys, "frozen", False)  # empaquetado con PyInstaller
+# Carpeta de la app: junto al .exe si esta empaquetado, si no junto a este .py
+APP_DIR = Path(sys.executable).parent if FROZEN else Path(__file__).parent
+# Datos del usuario (config guardada desde la app, snapshots): fuera del .exe para poder compartirlo limpio
+DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "OIC-Monitor" if FROZEN else APP_DIR
+CONFIG_FILE = APP_DIR / "oic_config.json"
+USER_CONFIG_FILE = DATA_DIR / "oic_config.json"
 CONFIG_KEYS = ("token_url", "client_id", "client_secret", "scope", "base_url", "instance")
 
 
@@ -41,8 +47,25 @@ class OicError(Exception):
     """Error de autenticacion o de la API de OIC, con un mensaje legible."""
 
 
-def load_config(path: Path = CONFIG_FILE) -> dict:
+def find_config() -> Path:
+    """oic_config.json junto al .exe/.py; si no hay, el guardado por el usuario en DATA_DIR."""
+    return CONFIG_FILE if CONFIG_FILE.exists() else USER_CONFIG_FILE
+
+
+def save_config(cfg: dict, path: Path = None) -> Path:
+    path = path or USER_CONFIG_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({k: cfg.get(k, "") for k in CONFIG_KEYS}, indent=2), encoding="utf-8")
+    return path
+
+
+def config_missing(cfg: dict) -> list:
+    return [k for k in CONFIG_KEYS if not cfg.get(k)]
+
+
+def load_config(path: Path = None) -> dict:
     """Lee oic_config.json; las variables de entorno OIC_<CLAVE> (p.ej. OIC_CLIENT_SECRET) lo sobrescriben."""
+    path = Path(path) if path else find_config()
     cfg = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     for k in CONFIG_KEYS:
         if os.environ.get(f"OIC_{k.upper()}"):
@@ -87,7 +110,11 @@ class TokenProvider:
                     with urllib.request.urlopen(req, timeout=60) as r:
                         data = json.loads(r.read().decode("utf-8"))
                 except urllib.error.HTTPError as e:
-                    raise OicError(f"No se pudo obtener el token OAuth ({_http_error_text(e)})") from None
+                    raise OicError(f"No se pudo obtener el token OAuth ({_http_error_text(e)}). "
+                                   "Revisa Client ID, Client Secret y Scope.") from None
+                except (urllib.error.URLError, OSError) as e:
+                    raise OicError(f"No se pudo contactar el servidor de tokens ({self.token_url}). "
+                                   f"Revisa la Token URL y tu conexion/VPN. Detalle: {e}") from None
                 self._token = data["access_token"]
                 self._expires = time.time() + int(data.get("expires_in", 3600))
             return self._token
@@ -167,6 +194,11 @@ class OicClient:
 
     def projects(self):
         return self.paginate("projects")
+
+    def ping(self) -> int:
+        """Prueba token + API; devuelve el total de proyectos visibles."""
+        q = urllib.parse.urlencode({"offset": 0, "limit": 1, "integrationInstance": self.instance})
+        return int(self._get(f"{self.api}/projects?{q}").get("totalResults") or 0)
 
     def project_integrations(self, project_id):
         return self.paginate(f"projects/{quote(project_id)}/integrations", **{"return": "landing"})
@@ -441,7 +473,7 @@ def write_html(path: Path, instance, projects, rows):
 
 def main():
     ap = argparse.ArgumentParser(description="Lista proyectos e integraciones de OIC")
-    ap.add_argument("--config", default=str(CONFIG_FILE), help="archivo JSON con credenciales OAuth")
+    ap.add_argument("--config", help="archivo JSON con credenciales OAuth (por defecto oic_config.json junto al programa)")
     ap.add_argument("--base-url", help="sobrescribe base_url del config")
     ap.add_argument("--instancia", help="sobrescribe instance del config")
     ap.add_argument("--salida", default=f"oic_integraciones_{datetime.now():%Y%m%d_%H%M}",
@@ -464,7 +496,7 @@ def main():
     if args.debug:
         debug_dir = Path("oic_debug")
         debug_dir.mkdir(exist_ok=True)
-    cfg = load_config(Path(args.config))
+    cfg = load_config(args.config)
     cfg["base_url"] = args.base_url or cfg["base_url"]
     cfg["instance"] = args.instancia or cfg["instance"]
     args.instancia = cfg["instance"]
@@ -560,4 +592,16 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    code = 0
+    try:
+        main()
+    except SystemExit as e:
+        code = e.code
+        if isinstance(code, str):  # mensaje de error de sys.exit("...")
+            print(code)
+            code = 1
+    finally:
+        # con doble clic en el .exe la ventana se cerraria sin dejar leer el resultado
+        if getattr(sys, "frozen", False) and len(sys.argv) == 1 and sys.stdin and sys.stdin.isatty():
+            input("\nPresiona Enter para cerrar...")
+    sys.exit(code)
