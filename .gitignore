@@ -1,0 +1,32 @@
+# --- credenciales (nunca subir) ---
+oic_config.json
+cookie.txt
+.env
+*.pem
+*.key
+
+# --- datos extraidos de OIC (datos del cliente) ---
+oic_snapshot_*.json
+oic_integraciones_*.csv
+oic_integraciones_*.html
+oic_integraciones_*_detalle.json
+oic_integraciones_*_payloads.json
+oic_debug/
+*.car
+*.iar
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# --- editor / herramientas locales ---
+.claude/
+.vscode/
+.idea/
+.streamlit/secrets.toml
+*.log
+Thumbs.db
+.DS_Store
