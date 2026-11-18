@@ -1,0 +1,12 @@
+# docker compose up -d --build   ->  http://<servidor>:8501  (en produccion, detras de un proxy con HTTPS)
+services:
+  oic-monitor:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - oic-data:/data
+    restart: unless-stopped
+
+volumes:
+  oic-data:

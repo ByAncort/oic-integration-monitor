@@ -7,10 +7,11 @@ import streamlit as st
 
 from ..client import OicClient
 from ..config import config_missing
-from ..environments import ENVS_FILE, delete_env, load_envs, same_instance, save_env
+from ..environments import same_instance
 from ..errors import OicError
 from ..migration import cars_from_folder, cars_from_upload, integrations_of, read_car
-from ..storage import DOWNLOADS_DIR, now_str, record_run
+from ..storage import downloads_dir, now_str, record_run
+from .browser_store import delete_env, load_envs, save_env
 from .setup import CAMPOS
 
 ss = st.session_state
@@ -61,7 +62,7 @@ def pick_env(origin_cfg):
                           format_func=lambda n: n if n == NUEVO else f"{n}  ·  {envs[n]['instance']}")
     if name == NUEVO:
         with st.container(border=True):
-            st.caption(f"Los ambientes se guardan en {ENVS_FILE} (incluye el client secret; no se sube a git).")
+            st.caption("Los ambientes se guardan en este navegador (cookie), no en el servidor.")
             env_editor(origin_cfg)
         return None, None
     with c[1].popover("Eliminar ambiente", use_container_width=True):
@@ -75,18 +76,20 @@ def pick_env(origin_cfg):
 
 
 # ---------- archivos a pasar
-def download_folders():
-    if not DOWNLOADS_DIR.exists():
+def download_folders(instance):
+    root = downloads_dir(instance)
+    if not root.exists():
         return []
-    return sorted((p for p in DOWNLOADS_DIR.iterdir() if p.is_dir() and any(p.glob("*.car"))),
+    return sorted((p for p in root.iterdir() if p.is_dir() and any(p.glob("*.car"))),
                   key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def pick_cars():
-    """Devuelve (etiqueta del origen, [car leido]) segun lo elegido; [] si todavia no hay archivos."""
+def pick_cars(instance):
+    """Devuelve (etiqueta del origen, [car leido]) segun lo elegido; [] si todavia no hay archivos.
+    Las descargas anteriores son las de la instancia de origen (la conectada)."""
     origen = st.radio("Archivos a pasar", ORIGENES, key="mig_origen", horizontal=True)
     if origen == ORIGENES[0]:
-        folders = download_folders()
+        folders = download_folders(instance)
         if not folders:
             st.info("No hay descargas guardadas. Descarga los despliegues primero o sube los archivos.")
             return "", []
@@ -221,7 +224,7 @@ def migration_view(client, origin_cfg):
         return
     dst = OicClient.from_config(env_cfg)
 
-    label, cars = pick_cars()
+    label, cars = pick_cars(client.instance)
     if not cars:
         return
     st.dataframe(pd.DataFrame([{"Proyecto": c["proyecto"], "Nombre": c["nombre"],

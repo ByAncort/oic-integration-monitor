@@ -1,0 +1,7 @@
+# Lista blanca: al build solo va el codigo. Asi nunca entran a la imagen oic_config.json, ambientes.json,
+# snapshots, historial ni .car (credenciales y datos del cliente).
+*
+!app.py
+!requirements.txt
+!oic_monitor/
+oic_monitor/**/__pycache__

@@ -3,9 +3,8 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from ..config import find_config
 from ..storage import load_snapshot, snapshot_path
-from .setup import open_setup
+from .setup import forget, open_setup
 
 ss = st.session_state
 
@@ -25,9 +24,13 @@ def sidebar(cfg) -> LoadRequest:
     with st.sidebar:
         st.header("Conexion OIC")
         st.markdown(f"**{instance}**  \n`{base_url.replace('https://', '')}`")
-        origen = find_config()
-        st.caption(f"Config: {origen}" if origen.exists() else "Config: solo en esta sesion (no guardada)")
+        st.caption("Config guardada en este navegador" if ss.get("cfg_saved") else
+                   "Config solo en esta sesion (no guardada)")
         st.button("Editar configuracion", on_click=open_setup, use_container_width=True)
+        with st.popover("Borrar de este navegador", use_container_width=True):
+            st.write("Borra la conexion y los ambientes destino guardados en este navegador. No toca nada en OIC "
+                     "ni en el servidor.")
+            st.button("Si, borrar", key="forget", type="primary", on_click=forget)
         st.divider()
         include_global = st.checkbox("Incluir integraciones sin proyecto", True)
         with_detail = st.checkbox("Consultar detalle de cada integracion", True,
