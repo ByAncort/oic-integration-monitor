@@ -2,7 +2,40 @@
 
 Inventario de integraciones de **Oracle Integration 3 (OIC)**: lista todos los proyectos y sus
 integraciones con su detalle (trigger/invokes, conexiones, lookups, tracking) y los **payloads de
-ejemplo** configurados en cada llamada. Incluye una vista web en Streamlit y un script de consola.
+ejemplo** configurados en cada llamada, y **descarga los despliegues** ya armados en OIC (un `.car` por
+proyecto). Incluye una vista web en Streamlit y un comando de consola.
+
+## Estructura
+
+```
+app.py                      entrada de la app Streamlit
+run_app.py                  lanzador del ejecutable (PyInstaller)
+build_exe.bat               genera dist\OIC-Monitor.exe
+oic_monitor/                codigo de la aplicacion
+  config.py                 rutas de la app y oic_config.json
+  errors.py                 OicError y errores HTTP legibles
+  auth.py                   token OAuth2 client_credentials
+  client.py                 cliente de la API REST de OIC
+  inventory.py              integraciones -> filas del inventario
+  payloads.py               payloads de ejemplo desde el export (.car)
+  deployments.py            versiones a usar en un despliegue
+  migration.py              lectura de los .car para pasarlos a otro ambiente
+  environments.py           ambientes destino guardados
+  storage.py                snapshots, historial y carpeta de descargas
+  report.py                 vista HTML del inventario (consola)
+  cli.py / __main__.py      inventario por consola (py -m oic_monitor)
+  ui/                       app Streamlit
+    app.py                  arma la pagina (configuracion, barra lateral, pestanas)
+    setup.py                pantalla de configuracion
+    sidebar.py              barra lateral
+    loader.py               carga del inventario desde OIC
+    inventory.py            pestana Inventario
+    deployments.py          pestana Despliegues
+    migration.py            vista Pasar a otro ambiente
+    history.py              historial y deshacer
+```
+
+`oic_monitor/` (salvo `ui/`) no depende de Streamlit: se puede usar desde scripts o la consola.
 
 ## Requisitos
 
@@ -33,7 +66,7 @@ Copia `oic_config.example.json` a `oic_config.json` y completa los datos. `oic_c
 ### Vista web (Streamlit)
 
 ```bash
-py -m streamlit run app_oic.py
+py -m streamlit run app.py
 ```
 
 Pulsa **Cargar desde OIC**. El resultado se guarda localmente y se puede reabrir con
@@ -44,14 +77,38 @@ Pulsa **Cargar desde OIC**. El resultado se guarda localmente y se puede reabrir
 - Pestana **Payloads**: request/response de ejemplo de cada trigger e invoke.
 - Vistas por proyecto y por conexion, y exportacion a CSV.
 
+Pestana **Despliegues**: descarga los despliegues armados a mano en OIC (por defecto
+`ENTELONE_DEV1_IST_P2P_V1`).
+
+1. **Buscar en proyectos** encuentra los proyectos que tienen ese despliegue.
+2. De cada integracion del despliegue (no cambia cuales son) se usa la ultima version activa o, si no
+   hay ninguna activa, la ultima version. Si alguna difiere, se puede actualizar el despliegue en OIC
+   antes de descargar (queda en **Historial** y se puede deshacer).
+3. **Descargar** exporta el `.car` de cada proyecto: ZIP con todos y copia en `despliegues/<codigo>_<fecha>/`.
+
+Vista **Pasar a otro ambiente**: importa esos `.car` en otra instancia OIC y activa las integraciones.
+
+1. **Ambiente destino**: se registra una vez (URL, instancia y Confidential App de ese ambiente) y queda en
+   `ambientes.json` (incluye el client secret, esta en `.gitignore`).
+2. **Archivos**: una descarga anterior de `despliegues/` o archivos `.car` / `.zip` subidos.
+3. **Revisar destino** (solo lectura): si cada proyecto ya existe y que conexiones no estan configuradas.
+4. **Pasar**: importa cada proyecto y activa las integraciones de su despliegue (las ya activas se dejan
+   como estan). Si el proyecto ya existe en destino se omite, salvo que se marque **Reemplazar**.
+   El resultado queda en **Historial**.
+
+Notas: los proyectos nuevos llegan con sus conexiones sin credenciales; hay que configurarlas en destino
+para que las integraciones se puedan activar (las que fallan se listan con su error). Oracle no documenta
+el reemplazo de un proyecto existente por API: la app usa `PUT /projects/archive` y, si la instancia no lo
+acepta, informa el error.
+
 ### Consola
 
 ```bash
-py oic_integraciones.py --sin-proyecto --payloads
+py -m oic_monitor --sin-proyecto --payloads
 ```
 
 Genera `oic_integraciones_<fecha>.csv`, `.html`, `_detalle.json` y `_payloads.json`
-(ver `py oic_integraciones.py -h`).
+(ver `py -m oic_monitor -h`).
 
 ## Ejecutable para compartir (OIC-Monitor.exe)
 
@@ -73,17 +130,11 @@ Requisito: Python instalado (comando `py`). No hace falta instalar nada mas a ma
 4. El ejecutable queda en `dist\OIC-Monitor.exe`.
 
 `build_exe.bat` instala/actualiza las dependencias (`requirements.txt` + `pyinstaller`) y empaqueta
-con PyInstaller usando `run_app.py` como punto de entrada, que levanta Streamlit con `app_oic.py`.
+con PyInstaller usando `run_app.py` como punto de entrada, que levanta Streamlit con `app.py`.
 
-**Si cambias el codigo** (`app_oic.py`, `oic_integraciones.py`) solo vuelve a ejecutar
-`build_exe.bat`: siempre empaqueta la version actual.
-
-**Si agregas un modulo `.py` nuevo** que importe la app, agregalo en `build_exe.bat`:
-
-```bat
-  --hidden-import nombre_modulo ^
-  --add-data "nombre_modulo.py;." ^
-```
+**Si cambias el codigo** solo vuelve a ejecutar `build_exe.bat`: siempre empaqueta la version actual.
+Todos los modulos del paquete `oic_monitor` se incluyen solos (`--collect-submodules oic_monitor`),
+incluidos los que agregues.
 
 `build/`, `dist/` y `*.spec` son archivos generados y estan en `.gitignore`.
 
@@ -109,14 +160,14 @@ sin reputacion. No es un error del build. Opciones:
   `signtool sign /fd SHA256 /a /tr http://timestamp.digicert.com /td SHA256 dist\OIC-Monitor.exe`.
   Es la solucion recomendada para distribuirlo.
 - Pedir a TI una excepcion o allowlist para la herramienta.
-- Mientras tanto, se puede usar sin exe: `py -m streamlit run app_oic.py`.
+- Mientras tanto, se puede usar sin exe: `py -m streamlit run app.py`.
 
 ### Exe de consola (opcional)
 
-Version sin interfaz del inventario (`oic_integraciones.py`, ~10 MB):
+Version sin interfaz del inventario (`py -m oic_monitor`, ~10 MB):
 
 ```bash
-py -m PyInstaller --onefile --name oic-inventario oic_integraciones.py
+py -m PyInstaller --onefile --name oic-inventario --paths . oic_monitor/__main__.py
 ```
 
 Queda en `dist\oic-inventario.exe`. Usa el `oic_config.json` junto al exe (o `--config ruta.json`);
@@ -130,6 +181,12 @@ opciones con `dist\oic-inventario.exe -h`.
 | Integraciones de un proyecto | `GET /projects/{id}/integrations` |
 | Detalle de una integracion | `GET /projects/{id}/integrations/{code\|version}` |
 | Payloads de ejemplo | `POST /projects/{id}/archive` (export, solo lectura) y lectura de los `.jca` |
+| Despliegue de un proyecto | `GET /projects/{id}/deployments/{codigo}` |
+| Actualizar versiones del despliegue | `POST /projects/{id}/deployments/{codigo}` (`X-HTTP-Method-Override: PATCH`) |
+| Descarga del despliegue | `POST /projects/{id}/archive?enableAsync=true` con `label`, `GET /workRequests/{id}`, `GET /projects/{id}/archive?archiveName=` |
+| Importar en destino | `POST /projects/archive` (multipart, `file`); reemplazo: `PUT /projects/archive` |
+| Activar integracion | `POST /projects/{id}/integrations/{codigo%7Cversion}` (`X-HTTP-Method-Override: PATCH`, `{"status":"ACTIVATED"}`) |
+| Revisar destino | `GET /projects/{id}`, `GET /projects/{id}/connections` |
 
 Las integraciones que no pertenecen a un proyecto no tienen payloads: el export individual requiere
 el feature `oic.console.export_intg_from_project`.

@@ -6,9 +6,8 @@ py -m pip install -q -r requirements.txt pyinstaller || exit /b 1
 py -m PyInstaller --noconfirm --clean --onefile --name OIC-Monitor ^
   --collect-all streamlit ^
   --copy-metadata streamlit ^
-  --hidden-import oic_integraciones ^
-  --add-data "app_oic.py;." ^
-  --add-data "oic_integraciones.py;." ^
+  --collect-submodules oic_monitor ^
+  --add-data "app.py;." ^
   run_app.py || exit /b 1
 echo.
 echo Listo: dist\OIC-Monitor.exe

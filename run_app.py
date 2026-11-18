@@ -12,7 +12,7 @@ if __name__ == "__main__":
     print("OIC Monitor: iniciando... se abrira en el navegador.")
     print("Para cerrar la aplicacion, cierra esta ventana.\n")
     sys.argv = [
-        "streamlit", "run", os.path.join(base, "app_oic.py"),
+        "streamlit", "run", os.path.join(base, "app.py"),
         "--global.developmentMode=false",
         "--server.headless=false",          # abre el navegador
         "--server.address=localhost",       # solo accesible desde este equipo

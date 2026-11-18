@@ -1,5 +1,6 @@
 # --- credenciales (nunca subir) ---
 oic_config.json
+ambientes.json
 cookie.txt
 .env
 *.pem
@@ -12,6 +13,9 @@ oic_integraciones_*.html
 oic_integraciones_*_detalle.json
 oic_integraciones_*_payloads.json
 oic_debug/
+despliegues/
+perfiles_despliegue.json
+historial_despliegues.json
 *.car
 *.iar
 
