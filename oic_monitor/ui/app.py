@@ -3,6 +3,7 @@ import streamlit as st
 
 from ..client import OicClient
 from ..errors import OicError
+from . import browser_store
 from .deployments import deployments_tab
 from .inventory import inventory_tab
 from .loader import add_payloads, run_load
@@ -18,6 +19,7 @@ def make_client():
 
 def main():
     st.set_page_config(page_title="Integraciones OIC", layout="wide")
+    browser_store.flush()
     if needs_setup():
         setup_screen()
         return

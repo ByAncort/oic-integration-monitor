@@ -1,6 +1,6 @@
 @echo off
 REM Genera dist\OIC-Monitor.exe (app Streamlit completa en un solo archivo).
-REM La configuracion NO va dentro del exe: se carga desde la app o desde oic_config.json junto al exe.
+REM La configuracion NO va dentro del exe: cada usuario la guarda en su navegador desde la app.
 cd /d "%~dp0"
 py -m pip install -q -r requirements.txt pyinstaller || exit /b 1
 py -m PyInstaller --noconfirm --clean --onefile --name OIC-Monitor ^

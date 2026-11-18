@@ -11,7 +11,7 @@ import streamlit as st
 from ..deployments import CODE_RE, DEP_DEFAULT, changes, resolve_versions
 from ..errors import OicError
 from ..inventory import first
-from ..storage import DOWNLOADS_DIR, now_str, record_run
+from ..storage import downloads_dir, now_str, record_run
 from .history import history_view
 from .migration import migration_view
 
@@ -64,7 +64,7 @@ def download(client, code, pids, do_update, names):
     despliegue. Queda registrado en el historial (con el estado previo, para poder deshacer)."""
     scan = ss.dl_scan
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    folder = DOWNLOADS_DIR / f"{code}_{ts}"
+    folder = downloads_dir(client.instance) / f"{code}_{ts}"
     run = {"id": f"{ts}_{code}", "fecha": now_str(), "instancia": client.instance, "codigo": code,
            "nombre": code, "descripcion": "", "perfil": "", "tipo": "descarga", "proyectos": []}
     cars = {}

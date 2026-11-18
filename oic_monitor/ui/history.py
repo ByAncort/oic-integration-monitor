@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from ..errors import OicError
-from ..storage import HISTORY_FILE, load_history, now_str, save_history
+from ..storage import HISTORY_FILE, load_history, now_str, update_history
 
 ss = st.session_state
 ACCIONES_DESHACER = {"creado": "se elimina", "actualizado": "se restaura como estaba",
@@ -23,20 +23,30 @@ def later_changes(hist, idx, run, pid):
 
 
 def undo_run(client, run_id, pids):
-    hist = load_history()
-    for run in hist:
-        if run["id"] != run_id:
+    run = next((h for h in load_history() if h["id"] == run_id), None)
+    if run is None:
+        return
+    errores = {}  # proyecto -> error (None si se deshizo)
+    for r in run["proyectos"]:
+        if r["proyecto"] not in pids or r.get("deshecho") or r.get("accion") not in ACCIONES_DESHACER:
             continue
-        for r in run["proyectos"]:
-            if r["proyecto"] not in pids or r.get("deshecho") or r.get("accion") not in ACCIONES_DESHACER:
-                continue
-            try:
-                client.restore_deployment(r["proyecto"], run["codigo"], r.get("anterior"))
-                r["deshecho"], r["deshecho_fecha"] = True, now_str()
-                r.pop("error_deshacer", None)
-            except OicError as e:
-                r["error_deshacer"] = str(e)
-    save_history(hist)
+        try:
+            client.restore_deployment(r["proyecto"], run["codigo"], r.get("anterior"))
+            errores[r["proyecto"]] = None
+        except OicError as e:
+            errores[r["proyecto"]] = str(e)
+
+    def marcar(hist):  # sobre el historial recien leido: otra sesion pudo agregar ejecuciones mientras tanto
+        for h in hist:
+            for r in h.get("proyectos", []) if h["id"] == run_id else []:
+                if r["proyecto"] not in errores:
+                    continue
+                if errores[r["proyecto"]] is None:
+                    r["deshecho"], r["deshecho_fecha"] = True, now_str()
+                    r.pop("error_deshacer", None)
+                else:
+                    r["error_deshacer"] = errores[r["proyecto"]]
+    update_history(marcar)
     ss.pop("dl_scan", None)  # las versiones en OIC cambiaron: hay que volver a buscar
 
 

@@ -1,11 +1,17 @@
-"""Pantalla de configuracion de la conexion (Confidential App OAuth + instancia OIC)."""
+"""Pantalla de configuracion de la conexion (Confidential App OAuth + instancia OIC).
+
+La conexion vive en el navegador del usuario (cookie, ver browser_store): el servidor no guarda credenciales.
+Al abrir la pagina se verifica contra OIC antes de entrar, porque da acceso a lo que la app guarda en el servidor
+para esa instancia (inventarios, historial, .car descargados)."""
 import json
 
 import streamlit as st
 
 from ..client import OicClient
-from ..config import CONFIG_KEYS, USER_CONFIG_FILE, config_missing, load_config, save_config
+from ..config import CONFIG_KEYS, config_missing
+from ..environments import same_instance
 from ..errors import OicError
+from . import browser_store
 
 ss = st.session_state
 CAMPOS = {  # clave: (etiqueta, ayuda, es_secreto)
@@ -16,23 +22,55 @@ CAMPOS = {  # clave: (etiqueta, ayuda, es_secreto)
     "client_secret": ("Client Secret", "Client Secret de la Confidential App", True),
     "scope": ("Scope", "https://<guid>.integration.<region>.ocp.oraclecloud.com:443/ic/api/", False),
 }
+# datos de la sesion que dependen de la instancia conectada
+SESSION_DATA = ("result", "dep_projects", "dl_scan", "dep_last", "mig_check", "mig_last")
+
+
+def check(cfg):
+    """(True, mensaje) si el token y la API responden; (False, error) si no."""
+    try:
+        return True, f"Conexion correcta: {OicClient.from_config(cfg).ping()} proyectos visibles."
+    except OicError as e:
+        return False, str(e)
+    except Exception as e:
+        return False, f"No se pudo conectar: {e}"
 
 
 def needs_setup() -> bool:
-    """Carga la config vigente en la sesion y dice si hay que mostrar la pantalla de configuracion."""
-    if "cfg" not in ss:  # oic_config.json junto al programa, o el guardado por el usuario
-        ss.cfg = {k: v for k, v in load_config().items() if k in CONFIG_KEYS}
-    if "setup" not in ss:
-        ss.setup = False
-        if config_missing(ss.cfg):
-            open_setup()
+    """Carga la config de la sesion (la primera vez, desde el navegador) y dice si hay que mostrar la configuracion."""
+    if "cfg" not in ss:
+        start_session()
     return ss.setup
 
 
-def open_setup():
+def start_session():
+    saved = browser_store.load_cfg()
+    ss.cfg, ss.cfg_saved = {}, bool(saved)  # ss.cfg solo se llena con una conexion verificada
+    if not saved or config_missing(saved):
+        open_setup(prefill=saved or {})
+        return
+    with st.spinner(f"Conectando con {saved['instance']}..."):
+        ok, msg = check(saved)
+    if ok:
+        ss.cfg, ss.setup = saved, False
+    else:
+        open_setup(("error", f"La configuracion guardada en este navegador no funciono. {msg}"), prefill=saved)
+
+
+def open_setup(msg=None, prefill=None):
+    src = ss.cfg if prefill is None else prefill
     for k in CONFIG_KEYS:  # los widgets se inicializan desde la config vigente
-        ss[f"w_{k}"] = ss.cfg.get(k, "")
-    ss.setup, ss.setup_msg = True, None
+        ss[f"w_{k}"] = src.get(k, "")
+    ss.setup, ss.setup_msg = True, msg
+
+
+def forget():
+    """Borra la conexion y los ambientes de este navegador y vuelve a la pantalla de configuracion."""
+    browser_store.forget_all()
+    for k in SESSION_DATA:
+        ss.pop(k, None)
+    ss.cfg, ss.cfg_saved = {}, False
+    open_setup(("success", "Se borro la configuracion de este navegador."))
 
 
 def import_config():
@@ -53,32 +91,36 @@ def import_config():
 def setup_screen():
     st.title("Integraciones OIC · Configuracion")
     st.write("Ingresa los datos de la Confidential App (OAuth *client credentials*) y de la instancia OIC, "
-             "o importa un archivo `oic_config.json`.")
+             "o importa un archivo `oic_config.json`. Se guardan en este navegador, no en el servidor.")
     st.file_uploader("Importar oic_config.json", type=["json"], key="w_upload", on_change=import_config)
     c = st.columns(2)
     for n, (k, (label, ayuda, secreto)) in enumerate(CAMPOS.items()):
         c[n % 2].text_input(label, key=f"w_{k}", placeholder=ayuda, type="password" if secreto else "default")
     form = {k: (ss.get(f"w_{k}") or "").strip() for k in CONFIG_KEYS}
     faltan = config_missing(form)
-    remember = st.checkbox("Recordar en este equipo", True,
-                           help=f"Se guarda en {USER_CONFIG_FILE} (solo para tu usuario de Windows).")
+    remember = st.checkbox("Recordar en este navegador", True,
+                           help=f"Se guarda como cookie en este navegador durante {browser_store.MAX_AGE_DAYS} dias "
+                                "(el servidor no la guarda). Desmarcalo en un equipo compartido.")
 
     b = st.columns([1, 1, 1, 3])
     if b[0].button("Probar conexion", disabled=bool(faltan), use_container_width=True):
         with st.spinner("Probando token y API..."):
-            try:
-                total = OicClient.from_config(form).ping()
-                ss.setup_msg = ("success", f"Conexion correcta: {total} proyectos visibles.")
-            except OicError as e:
-                ss.setup_msg = ("error", str(e))
-            except Exception as e:
-                ss.setup_msg = ("error", f"No se pudo conectar: {e}")
+            ok, msg = check(form)
+        ss.setup_msg = ("success" if ok else "error", msg)
     if b[1].button("Guardar y continuar", type="primary", disabled=bool(faltan), use_container_width=True):
-        ss.cfg = form
-        if remember:
-            save_config(form)
-        ss.setup = False
-        st.rerun()
+        with st.spinner("Probando token y API..."):
+            ok, msg = check(form)
+        if ok:
+            if not same_instance(form, ss.cfg):  # otra instancia: lo cargado de la anterior ya no aplica
+                for k in SESSION_DATA:
+                    ss.pop(k, None)
+            if remember:
+                browser_store.save_cfg(form)
+            elif ss.cfg_saved:
+                browser_store.forget_cfg()
+            ss.cfg, ss.cfg_saved, ss.setup = form, remember, False
+            st.rerun()
+        ss.setup_msg = ("error", msg)
     if not config_missing(ss.cfg) and b[2].button("Cancelar", use_container_width=True):
         ss.setup = False
         st.rerun()
