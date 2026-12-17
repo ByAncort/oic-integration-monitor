@@ -4,6 +4,7 @@ import streamlit as st
 from ..client import OicClient
 from ..errors import OicError
 from . import browser_store
+from .compare import compare_tab
 from .deployments import deployments_tab
 from .inventory import inventory_tab
 from .loader import add_payloads, run_load
@@ -36,8 +37,10 @@ def main():
         st.error(f"Error consultando OIC: {e}")
 
     st.title("Integraciones OIC")
-    tab_inv, tab_dep = st.tabs(["Inventario", "Despliegues"])
+    tab_inv, tab_cmp, tab_dep = st.tabs(["Inventario", "Comparar ambientes", "Despliegues"])
     with tab_dep:
         deployments_tab(make_client())
     with tab_inv:
         inventory_tab(ss.get("result"))
+    with tab_cmp:
+        compare_tab(ss.cfg)

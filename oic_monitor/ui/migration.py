@@ -6,13 +6,12 @@ import pandas as pd
 import streamlit as st
 
 from ..client import OicClient
-from ..config import config_missing
 from ..environments import same_instance
 from ..errors import OicError
 from ..migration import cars_from_folder, cars_from_upload, integrations_of, read_car
 from ..storage import downloads_dir, now_str, record_run
-from .browser_store import delete_env, load_envs, save_env
-from .setup import CAMPOS
+from .browser_store import load_envs
+from .environments import delete_button, env_editor
 
 ss = st.session_state
 NUEVO = "+ Nuevo ambiente"
@@ -20,38 +19,10 @@ ORIGENES = ["Una descarga anterior", "Subir archivos (.car o .zip)"]
 
 
 # ---------- ambientes destino
-def env_editor(origin_cfg):
-    """Alta / edicion de un ambiente destino. Los campos parten de la conexion actual para cambiar solo lo necesario."""
-    envs = load_envs()
-    name = st.text_input("Nombre del ambiente", key="env_name", placeholder="Ej.: IST").strip()
-    base = envs.get(name) or origin_cfg
-    c = st.columns(2)
-    form = {}
-    for n, (k, (label, ayuda, secreto)) in enumerate(CAMPOS.items()):
-        form[k] = c[n % 2].text_input(label, base.get(k, ""), key=f"env_{k}_{name}", placeholder=ayuda,
-                                      type="password" if secreto else "default").strip()
-    faltan = config_missing(form)
-    if faltan:
-        st.caption("Faltan: " + ", ".join(CAMPOS[k][0] for k in faltan))
-    if same_instance(form, origin_cfg):
-        st.warning("La instancia es la misma del origen: cambia la URL de diseno o la instancia.")
-    b = st.columns([1, 1, 3])
-    if b[0].button("Probar conexion", key="env_test", disabled=bool(faltan), use_container_width=True):
-        with st.spinner("Probando token y API..."):
-            try:
-                st.success(f"Conexion correcta: {OicClient.from_config(form).ping()} proyectos visibles.")
-            except Exception as e:
-                st.error(str(e))
-    if b[1].button("Guardar ambiente", key="env_save", type="primary", use_container_width=True,
-                   disabled=not name or bool(faltan) or same_instance(form, origin_cfg)):
-        save_env(name, form)
-        ss.mig_env_next = name  # el selector ya se dibujo: se aplica en la proxima ejecucion
-        st.rerun()
-
-
 def pick_env(origin_cfg):
     """Selector del ambiente destino; devuelve (nombre, config) o (None, None)."""
-    envs = load_envs()
+    # la misma instancia del origen se puede guardar para comparar, pero no es un destino valido
+    envs = {n: e for n, e in load_envs().items() if not same_instance(e, origin_cfg)}
     opts = sorted(envs) + [NUEVO]
     if "mig_env_next" in ss:
         ss.mig_env = ss.pop("mig_env_next")
@@ -63,13 +34,11 @@ def pick_env(origin_cfg):
     if name == NUEVO:
         with st.container(border=True):
             st.caption("Los ambientes se guardan en este navegador (cookie), no en el servidor.")
-            env_editor(origin_cfg)
+            # el selector ya se dibujo: se aplica en la proxima ejecucion
+            env_editor(origin_cfg, "env", lambda n: ss.update(mig_env_next=n))
         return None, None
-    with c[1].popover("Eliminar ambiente", use_container_width=True):
-        st.write(f"¿Eliminar el ambiente **{name}** de la app? (No toca nada en OIC)")
-        if st.button("Si, eliminar", key="env_del", type="primary"):
-            delete_env(name)  # en la proxima ejecucion el selector vuelve al primer ambiente
-            st.rerun()
+    with c[1]:
+        delete_button(name, "mig_env_del")
     cfg = envs[name]
     st.caption(f"Destino: **{cfg['instance']}** · `{cfg['base_url'].replace('https://', '')}`")
     return name, cfg

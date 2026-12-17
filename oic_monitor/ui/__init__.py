@@ -6,6 +6,8 @@
   sidebar        barra lateral (conexion y carga del inventario)
   loader         carga del inventario desde OIC (con barra de progreso)
   inventory      pestana Inventario y detalle de una integracion
+  compare        pestana Comparar ambientes (versiones activas)
+  environments   alta / edicion de ambientes
   deployments    pestana Despliegues: busqueda y descarga
   migration      vista Pasar a otro ambiente
   history        vista Historial de despliegues (deshacer)

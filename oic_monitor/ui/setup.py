@@ -23,7 +23,7 @@ CAMPOS = {  # clave: (etiqueta, ayuda, es_secreto)
     "scope": ("Scope", "https://<guid>.integration.<region>.ocp.oraclecloud.com:443/ic/api/", False),
 }
 # datos de la sesion que dependen de la instancia conectada
-SESSION_DATA = ("result", "dep_projects", "dl_scan", "dep_last", "mig_check", "mig_last")
+SESSION_DATA = ("result", "dep_projects", "dl_scan", "dep_last", "mig_check", "mig_last", "cmp_result")
 
 
 def check(cfg):

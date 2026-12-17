@@ -33,6 +33,8 @@ oic_monitor/                codigo de la aplicacion
     sidebar.py              barra lateral
     loader.py               carga del inventario desde OIC
     inventory.py            pestana Inventario
+    compare.py              pestana Comparar ambientes
+    environments.py         alta / edicion de ambientes
     deployments.py          pestana Despliegues
     migration.py            vista Pasar a otro ambiente
     history.py              historial y deshacer
@@ -93,6 +95,18 @@ Pulsa **Cargar desde OIC**. El resultado se guarda localmente y se puede reabrir
 - Detalle por integracion: endpoints, conexiones, dependencias, tracking, JSON completo.
 - Pestana **Payloads**: request/response de ejemplo de cada trigger e invoke.
 - Vistas por proyecto y por conexion, y exportacion a CSV.
+
+Pestana **Comparar ambientes**: compara las versiones activas de cada integracion (mismo proyecto y codigo)
+entre dos instancias OIC. Solo lectura.
+
+1. **Agregar o editar una conexion**: se registra el otro ambiente (p.ej. IST) con su URL, instancia y
+   Confidential App. Queda en el navegador y es la misma lista de **Pasar a otro ambiente**.
+2. Elige **Ambiente A** y **Ambiente B** y pulsa **Comparar**. A y B pueden ser la misma instancia (prueba).
+3. El resultado indica si la version activa es igual, mas nueva en A o en B, o si solo esta activa en uno
+   (y si en el otro existe sin activar o no existe). Si hay varias versiones activas (01.x y 02.x) se comparan
+   todas. Se puede filtrar y exportar a CSV.
+
+La comparacion es por numero de version: dos ambientes con la misma version pueden tener contenido distinto.
 
 Pestana **Despliegues**: descarga los despliegues armados a mano en OIC (por defecto
 `ENTELONE_DEV1_IST_P2P_V1`).
